@@ -5,6 +5,9 @@ import numpy as np
 from plotly.subplots import make_subplots
 from data_provider import fetch_data, get_github_repo
 
+# ✅ set_page_config يجب أن يكون أول أمر Streamlit
+st.set_page_config(page_title="H&S Hunter Pro", page_icon="📈", layout="wide", initial_sidebar_state="collapsed")
+
 # ⬇️ استيراد آمن يمنع الانهيار ⬇️
 try:
     from engine import run_full_analysis, backtest_strategy
@@ -23,8 +26,6 @@ try:
 except ImportError:
     SHEET_ENABLED = False
     def get_symbols_from_sheet(*args, **kwargs): return [], "ملف ffff.py غير موجود."
-
-st.set_page_config(page_title="H&S Hunter Pro", page_icon="📈", layout="wide", initial_sidebar_state="collapsed")
 
 st.markdown("""
 <head><meta charset="UTF-8"></head>
@@ -204,12 +205,16 @@ def compute_dollar_pnl(df, capital=1000.0, risk_pct=2.0):
     usd_list = []
     
     for _, row in df.iterrows():
-        sym = str(row.get("symbol") or "").upper()
+        sym = str(row.get("symbol") or row.get("Symbol") or "").upper()
         try: 
             e = float(row.get("Entry"))
             x = float(row.get("Exit Price"))
             sl = float(row.get("SL"))
         except: 
+            usd_list.append(None); continue
+        
+        # ✅ فلترة NaN قبل أي عملية حسابية
+        if not (np.isfinite(e) and np.isfinite(x) and np.isfinite(sl)):
             usd_list.append(None); continue
             
         is_sell = "BEAR" in str(row.get("Bias")).upper()
@@ -218,21 +223,24 @@ def compute_dollar_pnl(df, capital=1000.0, risk_pct=2.0):
         
         max_risk_usd = capital * (risk_pct / 100)
         
-        if "BTC" in sym or "ETH" in sym: 
+        # ✅ تنظيف اللاحقة قبل فحص USD (رموز Yahoo مثل EURUSD=X)
+        sym_clean = sym.replace("=X", "").replace("=F", "").replace("-", "").upper()
+        
+        if "BTC" in sym_clean or "ETH" in sym_clean: 
             lot_size = max_risk_usd / risk_distance
             pnl = ((x - e) if not is_sell else (e - x)) * lot_size
-        elif "XAU" in sym or "GC=F" in sym: 
+        elif "XAU" in sym_clean or "GC" in sym_clean: 
             lot_size = max_risk_usd / (risk_distance * 100)
             pnl = ((x - e) if not is_sell else (e - x)) * lot_size * 100
         else:
-            if sym.endswith("USD"):
+            if sym_clean.endswith("USD"):
                 lot_size = max_risk_usd / (risk_distance * 100000)
                 pnl = ((x - e) if not is_sell else (e - x)) * lot_size * 100000
             else:
                 lot_size = max_risk_usd / (risk_distance * 100000)
                 pnl = ((x - e) if not is_sell else (e - x)) * lot_size * 100000 / x if x else None
                 
-        usd_list.append(round(pnl, 2) if pnl is not None else None)
+        usd_list.append(round(pnl, 2) if pnl is not None and np.isfinite(pnl) else None)
         
     df["PnL_USD"] = usd_list
     return df
@@ -410,6 +418,8 @@ if app_mode == "🧪 مختبر الاختبار الرجعي":
                     
                     if trades:
                         tdf = pd.DataFrame(trades)
+                        # ✅ إضافة عمود symbol حتى تعمل حسابات البيبس والدولار بشكل صحيح
+                        tdf["symbol"] = sym
                         results.append({"symbol": sym, "trades_df": tdf, "total": len(tdf)})
                         st.success(f"✅ تم العثور على {len(tdf)} نموذج لـ {sym}.")
                     else:
@@ -427,7 +437,6 @@ if app_mode == "🧪 مختبر الاختبار الرجعي":
 
     if "bt_results" in st.session_state and st.session_state["bt_results"]:
         rl = st.session_state["bt_results"]
-        all_stats = st.session_state.get("bt_stats", [])
         all_dfs = [r["trades_df"] for r in rl if not r["trades_df"].empty]
         
         if all_dfs:
@@ -468,14 +477,14 @@ if app_mode == "🧪 مختبر الاختبار الرجعي":
                     if e_val > 0:
                         risk_pts = abs(e_val - s_val)
                         reward_pts = abs(t_val - e_val)
-                        risk_pct = (risk_pts / e_val) * 100
-                        reward_pct = (reward_pts / e_val) * 100
-                        rr = reward_pct / risk_pct if risk_pct > 0 else 0
+                        risk_move_pct = (risk_pts / e_val) * 100
+                        reward_move_pct = (reward_pts / e_val) * 100
+                        rr = reward_move_pct / risk_move_pct if risk_move_pct > 0 else 0
                         
                         col1, col2, col3, col4 = st.columns(4)
                         col1.metric("سعر الدخول", f"{e_val:.5f}", "بيع" if is_bear else "شراء", delta_color="inverse" if is_bear else "normal")
-                        col2.metric("وقف الخسارة (SL)", f"{s_val:.5f}", f"-{risk_pct:.2f}%", delta_color="inverse")
-                        col3.metric("الهدف (TP)", f"{t_val:.5f}", f"+{reward_pct:.2f}%", delta_color="normal")
+                        col2.metric("وقف الخسارة (SL)", f"{s_val:.5f}", f"-{risk_move_pct:.2f}%", delta_color="inverse")
+                        col3.metric("الهدف (TP)", f"{t_val:.5f}", f"+{reward_move_pct:.2f}%", delta_color="normal")
                         col4.metric("نسبة المخاطرة/الربح", f"1 : {rr:.2f}")
                         
                         st.markdown("##### 📊 ملخص جميع إشارات هذا الأصل بالدولار:")
@@ -500,8 +509,11 @@ if app_mode == "🧪 مختبر الاختبار الرجعي":
                 sym, tdf = ai["symbol"], ai["trades_df"]
                 
                 if not tdf.empty:
+                    # ✅ استخدام نفس قيم رأس المال/المخاطرة من تبويب الحاسبة
+                    cap_tbl = st.session_state.get("calc_capital", 1000.0)
+                    risk_tbl = st.session_state.get("calc_risk_pct", 2)
                     tdf_pips = compute_pips(tdf)
-                    tdf_pips = compute_dollar_pnl(tdf_pips, capital=1000.0, risk_pct=2.0)
+                    tdf_pips = compute_dollar_pnl(tdf_pips, capital=cap_tbl, risk_pct=risk_tbl)
                     display_cols = ["Pattern", "Bias", "Entry", "SL", "TP", "Exit Index", "Exit Price", "trade_result", "Pips", "PnL_USD"]
                     available_cols = [c for c in display_cols if c in tdf_pips.columns]
                     st.dataframe(tdf_pips[available_cols], use_container_width=True, height=600)
@@ -509,7 +521,10 @@ if app_mode == "🧪 مختبر الاختبار الرجعي":
             with tab3:
                 st.subheader("📊 تحليل النتائج وخطة التطوير الذاتي")
                 combined_df = pd.concat(all_dfs, ignore_index=True)
-                combined_df = compute_dollar_pnl(compute_pips(combined_df), capital=1000.0, risk_pct=2.0) 
+                # ✅ استخدام القيم من الحاسبة بدلاً من التثبيت
+                cap_diag = st.session_state.get("calc_capital", 1000.0)
+                risk_diag = st.session_state.get("calc_risk_pct", 2)
+                combined_df = compute_dollar_pnl(compute_pips(combined_df), capital=cap_diag, risk_pct=risk_diag) 
                 
                 closed = combined_df[combined_df["trade_result"].isin(["WIN", "LOSS"])]
                 wins = len(closed[closed["trade_result"] == "WIN"])
