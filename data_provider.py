@@ -35,16 +35,19 @@ def get_github_repo():
 
 def _candidate_filenames(symbol, interval):
     raw = str(symbol).strip().upper()
+    norm_usdt = raw.replace("/", "-").replace("_", "-")
     variants = {
         raw,
+        norm_usdt,
+        raw.replace("/", "_").replace("-", "_").replace("=", "_"),
         raw.replace("=X", "").replace("-USD", "_USD").replace("=F", "_F"),
         raw.replace("=", "_").replace("-", "_"),
         raw.replace("=X", "_X").replace("-USD", "_USD"),
     }
     if raw in ("XAUUSD", "GOLD", "GC=F"):
         variants.update({"XAUUSD", "GC_F", "XAU_USD"})
-    if raw in ("BTC-USD", "BTCUSD", "BTC/USD"):
-        variants.update({"BTC_USD", "BTC-USD"})
+    if raw in ("BTC-USD", "BTCUSD", "BTC/USD", "BTC-USDT", "BTC/USDT"):
+        variants.update({"BTC_USD", "BTC-USD", "BTC_USDT", "BTC-USDT"})
 
     names = []
     for v in variants:
@@ -106,7 +109,8 @@ def save_to_github(symbol, interval, df):
     norm = _normalize_df(df)
     if repo is None or norm is None:
         return False
-    file_path = f"{DATA_FOLDER}/{str(symbol).strip().upper().replace('=', '_').replace('-', '_')}_{interval}.parquet"
+    clean_sym = str(symbol).strip().upper().replace("/", "_").replace("=", "_").replace("-", "_")
+    file_path = f"{DATA_FOLDER}/{clean_sym}_{interval}.parquet"
     buffer = io.BytesIO()
     norm.to_parquet(buffer, engine="pyarrow")
     content = base64.b64encode(buffer.getvalue()).decode("utf-8")
@@ -144,8 +148,21 @@ def _symbol_twelve(symbol):
     s = str(symbol).upper().strip()
     if s in ("GC=F", "XAUUSD", "GOLD"):
         return "XAU/USD"
+    if s.endswith("-USDT"):
+        base = s[:-5].strip("/-_")
+        return f"{base}/USDT"
+    if s.endswith("/USDT"):
+        base = s[:-5].strip("/-_")
+        return f"{base}/USDT"
+    if s.endswith("USDT") and len(s) > 4 and s.isalpha():
+        base = s[:-4]
+        return f"{base}/USDT"
     if "-USD" in s:
         return s.replace("-USD", "/USD")
+    if "/" in s:
+        parts = [p.strip() for p in s.split("/") if p.strip()]
+        if len(parts) == 2:
+            return f"{parts[0]}/{parts[1]}"
     if s.endswith("=X"):
         s = s.replace("=X", "")
         if len(s) == 6:
