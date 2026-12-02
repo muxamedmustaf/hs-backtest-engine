@@ -262,6 +262,7 @@ def compute_dollar_pnl(df, capital=1000.0, risk_pct=2.0):
         except: 
             usd_list.append(None); continue
         
+        # ✅ فلترة NaN قبل أي عملية حسابية
         if not (np.isfinite(e) and np.isfinite(x) and np.isfinite(sl)):
             usd_list.append(None); continue
             
@@ -270,6 +271,8 @@ def compute_dollar_pnl(df, capital=1000.0, risk_pct=2.0):
         if risk_distance == 0: risk_distance = 1e-5
         
         max_risk_usd = capital * (risk_pct / 100)
+        
+        # ✅ تنظيف اللاحقة قبل فحص USD (رموز Yahoo مثل EURUSD=X)
         sym_clean = sym.replace("=X", "").replace("=F", "").replace("-", "").upper()
         
         if "BTC" in sym_clean or "ETH" in sym_clean: 
@@ -328,7 +331,17 @@ def render_chart_fast(sym, cur, df_chart_full, chart_mode="adaptive"):
         st.warning(f"⚠️ لا توجد بيانات كافية لرسم الشارت لـ {sym}.")
         return
 
-    cur = cur or {}
+    if isinstance(cur, dict):
+        pass
+    elif cur is None:
+        cur = {}
+    elif hasattr(cur, "to_dict"):
+        cur = cur.to_dict()
+    else:
+        try:
+            cur = dict(cur)
+        except Exception:
+            cur = {}
     nodes = cur.get("nodes", [])
     df_full = df_chart_full.copy()
 
@@ -513,6 +526,7 @@ if app_mode == "🧪 مختبر الاختبار الرجعي":
                     
                     if trades:
                         tdf = pd.DataFrame(trades)
+                        # ✅ إضافة عمود symbol حتى تعمل حسابات البيبس والدولار بشكل صحيح
                         tdf["symbol"] = sym
                         results.append({"symbol": sym, "trades_df": tdf, "total": len(tdf)})
                         st.success(f"✅ تم العثور على {len(tdf)} نموذج لـ {sym}.")
@@ -613,6 +627,7 @@ if app_mode == "🧪 مختبر الاختبار الرجعي":
                 sym, tdf = ai["symbol"], ai["trades_df"]
                 
                 if not tdf.empty:
+                    # ✅ استخدام نفس قيم رأس المال/المخاطرة من تبويب الحاسبة
                     cap_tbl = st.session_state.get("calc_capital", 1000.0)
                     risk_tbl = st.session_state.get("calc_risk_pct", 2)
                     tdf_pips = compute_pips(tdf)
@@ -624,6 +639,7 @@ if app_mode == "🧪 مختبر الاختبار الرجعي":
             with tab3:
                 st.subheader("📊 تحليل النتائج وخطة التطوير الذاتي")
                 combined_df = pd.concat(all_dfs, ignore_index=True)
+                # ✅ استخدام القيم من الحاسبة بدلاً من التثبيت
                 cap_diag = st.session_state.get("calc_capital", 1000.0)
                 risk_diag = st.session_state.get("calc_risk_pct", 2)
                 combined_df = compute_dollar_pnl(compute_pips(combined_df), capital=cap_diag, risk_pct=risk_diag) 
