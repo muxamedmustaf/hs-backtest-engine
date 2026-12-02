@@ -301,33 +301,53 @@ def _detect_both_head_shoulders(pivots, df):
 detect_all_head_shoulders = _detect_both_head_shoulders
 
 def run_full_analysis(df):
-    if df is None or df.empty: return {"df": df, "signal": "WAITING", "pattern": "NO PATTERN DETECTED", "bias": "Neutral", "entry": None, "sl": None, "tp": None, "nodes": [], "neckline_nodes": [], "target_nodes": [], "all_patterns": []}
+    empty_base = {
+        "df": df, "signal": "WAITING", "pattern": "NO PATTERN DETECTED",
+        "bias": "Neutral", "entry": None, "sl": None, "tp": None,
+        "nodes": [], "neckline_nodes": [], "target_nodes": [],
+        "all_patterns": [], "match": 0.0,
+        "latest_price": float(df["Close"].iloc[-1]) if df is not None and not df.empty and "Close" in df.columns else None,
+        "prev_price": float(df["Close"].iloc[-2]) if df is not None and len(df) > 1 and "Close" in df.columns else None,
+        "latest_time": str(df.index[-1]) if df is not None and not df.empty else None,
+    }
+    if df is None or df.empty:
+        return empty_base
     df = df.copy()
     required = ["Open", "High", "Low", "Close"]
     for col in required:
-        if col not in df.columns: raise ValueError(f"Missing required column: {col}")
+        if col not in df.columns:
+            raise ValueError(f"Missing required column: {col}")
         df[col] = pd.to_numeric(df[col], errors="coerce")
     df = df.dropna(subset=required)
-    
-    if len(df) < 30: return {"df": df, "signal": "WAITING", "pattern": "NO PATTERN DETECTED", "bias": "Neutral", "entry": None, "sl": None, "tp": None, "nodes": [], "neckline_nodes": [], "target_nodes": [], "all_patterns": []}
-    
+    if df.empty:
+        return empty_base
+
+    latest_price = float(df["Close"].iloc[-1])
+    prev_price = float(df["Close"].iloc[-2]) if len(df) > 1 else latest_price
+    latest_time = str(df.index[-1])
+
+    if len(df) < 30:
+        return {**empty_base, "df": df, "latest_price": latest_price, "prev_price": prev_price, "latest_time": latest_time}
+
     df_active = df.tail(200).copy()
     df_active = calculate_indicators(df_active)
     df_active = calculate_zigzag(df_active)
     pivots = get_chronological_pivots(df_active)
     all_patterns = detect_all_head_shoulders(pivots, df_active)
-    
-    if not all_patterns: return {"df": df, "signal": "WAITING", "pattern": "NO PATTERN DETECTED", "bias": "Neutral", "entry": None, "sl": None, "tp": None, "nodes": [], "neckline_nodes": [], "target_nodes": [], "all_patterns": []}
-    
+
+    if not all_patterns:
+        return {**empty_base, "df": df, "latest_price": latest_price, "prev_price": prev_price, "latest_time": latest_time}
+
     latest_pattern = all_patterns[-1]
     signal = "STRONG SELL"
-    
+
     return {
-        "df": df, "signal": signal, "pattern": latest_pattern["pattern"], "bias": latest_pattern["bias"], 
-        "entry": latest_pattern["entry"], "entry_trigger": latest_pattern["entry_trigger"], "sl": latest_pattern["sl"], "tp": latest_pattern["tp"], 
-        "nodes": latest_pattern["nodes"], "match": latest_pattern["match"], "neckline_start_idx": latest_pattern["neckline_start_idx"], 
-        "neckline_nodes": latest_pattern.get("neckline_nodes", []), "target_nodes": latest_pattern.get("target_nodes", []), 
-        "all_patterns": all_patterns
+        "df": df, "signal": signal, "pattern": latest_pattern["pattern"], "bias": latest_pattern["bias"],
+        "entry": latest_pattern["entry"], "entry_trigger": latest_pattern["entry_trigger"], "sl": latest_pattern["sl"], "tp": latest_pattern["tp"],
+        "nodes": latest_pattern["nodes"], "match": latest_pattern["match"], "neckline_start_idx": latest_pattern["neckline_start_idx"],
+        "neckline_nodes": latest_pattern.get("neckline_nodes", []), "target_nodes": latest_pattern.get("target_nodes", []),
+        "all_patterns": all_patterns,
+        "latest_price": latest_price, "prev_price": prev_price, "latest_time": latest_time
     }
 
 _original_run_full_analysis = run_full_analysis
