@@ -213,7 +213,6 @@ def compute_dollar_pnl(df, capital=1000.0, risk_pct=2.0):
         except: 
             usd_list.append(None); continue
         
-        # ✅ فلترة NaN قبل أي عملية حسابية
         if not (np.isfinite(e) and np.isfinite(x) and np.isfinite(sl)):
             usd_list.append(None); continue
             
@@ -222,8 +221,6 @@ def compute_dollar_pnl(df, capital=1000.0, risk_pct=2.0):
         if risk_distance == 0: risk_distance = 1e-5
         
         max_risk_usd = capital * (risk_pct / 100)
-        
-        # ✅ تنظيف اللاحقة قبل فحص USD (رموز Yahoo مثل EURUSD=X)
         sym_clean = sym.replace("=X", "").replace("=F", "").replace("-", "").upper()
         
         if "BTC" in sym_clean or "ETH" in sym_clean: 
@@ -260,29 +257,61 @@ def draw_pattern(fig, source):
         nl_y = [neckline_nodes[0][1], neckline_nodes[1][1]]
         fig.add_trace(go.Scatter(x=nl_x, y=nl_y, mode="lines", name="Neckline", line=dict(color="#2196F3", width=2)), row=1, col=1)
 
-def render_chart_fast(sym, cur, df_chart_full, chart_mode):
-    if df_chart_full is None or df_chart_full.empty: return
+def render_current_price_box(sym, df):
+    if df is None or df.empty or "Close" not in df.columns:
+        st.warning(f"⚠️ لا توجد بيانات سعرية حالية لـ {sym}.")
+        return
+    last_close = float(df["Close"].iloc[-1])
+    prev_close = float(df["Close"].iloc[-2]) if len(df) > 1 else last_close
+    diff = last_close - prev_close
+    pct = (diff / prev_close * 100.0) if prev_close else 0.0
+    high_last = float(df["High"].iloc[-1]) if "High" in df.columns else last_close
+    low_last = float(df["Low"].iloc[-1]) if "Low" in df.columns else last_close
+    ts_last = str(df.index[-1])
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric(f"السعر الحالي ({sym})", f"{last_close:.5f}", f"{diff:+.5f} ({pct:+.2f}%)")
+    c2.metric("أعلى / أدنى (آخر شمعة)", f"{high_last:.5f} / {low_last:.5f}")
+    c3.info(f"🕒 آخر تحديث: {ts_last}")
+
+def render_chart_fast(sym, cur, df_chart_full, chart_mode="adaptive"):
+    if df_chart_full is None or df_chart_full.empty:
+        st.warning(f"⚠️ لا توجد بيانات كافية لرسم الشارت لـ {sym}.")
+        return
+
+    cur = cur or {}
     nodes = cur.get("nodes", [])
-    if not nodes: return
-    
-    pattern_start, pattern_end = nodes[0][0], nodes[-1][0]
-    span = pattern_end - pattern_start
-    
-    if chart_mode == "adaptive":
-        x_min = pattern_start - span * 1.5
-        x_max = pattern_end + span * 1.5
+    df_full = df_chart_full.copy()
+
+    if nodes and len(nodes) >= 2:
         try:
-            idx_min = max(0, df_chart_full.index.searchsorted(x_min))
-            idx_max = min(len(df_chart_full), df_chart_full.index.searchsorted(x_max))
-            df_window = df_chart_full.iloc[idx_min:idx_max].copy()
-            if len(df_window) > 250:
-                mid = len(df_window) // 2
-                df_window = df_window.iloc[max(0, mid-125):min(len(df_window), mid+125)]
-        except: df_window = df_chart_full.tail(150).copy()
+            pattern_start = pd.to_datetime(nodes[0][0])
+            pattern_end = pd.to_datetime(nodes[-1][0])
+            span = pattern_end - pattern_start
+            if span <= pd.Timedelta(0):
+                span = pd.Timedelta(hours=24)
+
+            if chart_mode == "adaptive":
+                x_min = pattern_start - span * 1.5
+                x_max = pattern_end + span * 1.5
+                idx_min = max(0, df_full.index.searchsorted(x_min))
+                idx_max = min(len(df_full), df_full.index.searchsorted(x_max))
+                df_window = df_full.iloc[idx_min:idx_max].copy()
+                if len(df_window) > 250:
+                    mid = len(df_window) // 2
+                    df_window = df_window.iloc[max(0, mid-125):min(len(df_window), mid+125)]
+                if df_window.empty:
+                    df_window = df_full.tail(150).copy()
+                    x_min, x_max = df_window.index[0], df_window.index[-1]
+            else:
+                df_window = df_full.copy()
+                x_min, x_max = df_window.index[0], df_window.index[-1]
+        except Exception:
+            df_window = df_full.tail(150).copy()
+            x_min, x_max = df_window.index[0], df_window.index[-1]
     else:
-        df_window = df_chart_full.copy()
-        x_min = df_window.index[0] if not df_window.empty else pattern_start
-        x_max = df_window.index[-1] if not df_window.empty else pattern_end
+        df_window = df_full.tail(150).copy()
+        x_min, x_max = df_window.index[0], df_window.index[-1]
 
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.03, row_heights=[0.8, 0.2])
     fig.add_trace(go.Candlestick(x=df_window.index, open=df_window["Open"], high=df_window["High"], low=df_window["Low"], close=df_window["Close"], name="Price"), row=1, col=1)
@@ -290,18 +319,18 @@ def render_chart_fast(sym, cur, df_chart_full, chart_mode):
     if "EMA50" in df_window.columns: fig.add_trace(go.Scatter(x=df_window.index, y=df_window["EMA50"], line=dict(color="orange", width=1), name="EMA 50"), row=1, col=1)
     if "EMA200" in df_window.columns: fig.add_trace(go.Scatter(x=df_window.index, y=df_window["EMA200"], line=dict(color="blue", width=1), name="EMA 200"), row=1, col=1)
     
-    draw_pattern(fig, cur)
-    
-    try:
-        e_val = float(cur.get("entry", 0))
-        s_val = float(cur.get("sl", 0))
-        t_val = float(cur.get("tp", 0))
-        
-        if e_val > 0: fig.add_hline(y=e_val, line_dash="dash", line_color="#2196F3", annotation_text=f"الدخول: {e_val}", annotation_position="top left", row=1, col=1)
-        if s_val > 0: fig.add_hline(y=s_val, line_dash="dash", line_color="#F44336", annotation_text=f"وقف الخسارة: {s_val}", annotation_position="bottom left", row=1, col=1)
-        if t_val > 0: fig.add_hline(y=t_val, line_dash="dash", line_color="#4CAF50", annotation_text=f"الهدف: {t_val}", annotation_position="top left", row=1, col=1)
-    except Exception:
-        pass
+    if nodes:
+        draw_pattern(fig, cur)
+        try:
+            e_val = float(cur.get("entry") or 0)
+            s_val = float(cur.get("sl") or 0)
+            t_val = float(cur.get("tp") or 0)
+            
+            if e_val > 0: fig.add_hline(y=e_val, line_dash="dash", line_color="#2196F3", annotation_text=f"الدخول: {e_val}", annotation_position="top left", row=1, col=1)
+            if s_val > 0: fig.add_hline(y=s_val, line_dash="dash", line_color="#F44336", annotation_text=f"وقف الخسارة: {s_val}", annotation_position="bottom left", row=1, col=1)
+            if t_val > 0: fig.add_hline(y=t_val, line_dash="dash", line_color="#4CAF50", annotation_text=f"الهدف: {t_val}", annotation_position="top left", row=1, col=1)
+        except Exception:
+            pass
     
     if "Volume" in df_window.columns:
         fig.add_trace(go.Bar(x=df_window.index, y=df_window["Volume"], name="Volume", marker_color='rgba(158, 158, 158, 0.5)'), row=2, col=1)
@@ -418,7 +447,6 @@ if app_mode == "🧪 مختبر الاختبار الرجعي":
                     
                     if trades:
                         tdf = pd.DataFrame(trades)
-                        # ✅ إضافة عمود symbol حتى تعمل حسابات البيبس والدولار بشكل صحيح
                         tdf["symbol"] = sym
                         results.append({"symbol": sym, "trades_df": tdf, "total": len(tdf)})
                         st.success(f"✅ تم العثور على {len(tdf)} نموذج لـ {sym}.")
@@ -434,6 +462,16 @@ if app_mode == "🧪 مختبر الاختبار الرجعي":
         st.session_state["bt_dfs"] = dfs
         st.session_state["bt_stats"] = all_stats
         st.session_state["bt_sd"], st.session_state["bt_ed"], st.session_state["bt_period"], st.session_state["bt_int"] = sd, ed, period, interval
+
+    if "bt_results" in st.session_state and not st.session_state["bt_results"] and st.session_state.get("bt_dfs"):
+        st.info("ℹ️ لم يكتمل نموذج H&S في الفترة المحددة، لكن يمكنك متابعة السعر الحالي والشارت أدناه:")
+        dfs_only = st.session_state["bt_dfs"]
+        sel_no_sig_sym = st.selectbox("اختر الأصل لعرض السعر والشارت:", list(dfs_only.keys()), key="bt_no_sig_sym")
+        df_no_sig = _prepare_chart_data(fix_symbol(sel_no_sig_sym), st.session_state["bt_int"], st.session_state["bt_sd"], st.session_state["bt_ed"], st.session_state["bt_period"], bt_data_source)
+        if df_no_sig is None or df_no_sig.empty:
+            df_no_sig = dfs_only[sel_no_sig_sym]
+        render_current_price_box(sel_no_sig_sym, df_no_sig)
+        render_chart_fast(sel_no_sig_sym, {}, df_no_sig, "adaptive")
 
     if "bt_results" in st.session_state and st.session_state["bt_results"]:
         rl = st.session_state["bt_results"]
@@ -509,7 +547,6 @@ if app_mode == "🧪 مختبر الاختبار الرجعي":
                 sym, tdf = ai["symbol"], ai["trades_df"]
                 
                 if not tdf.empty:
-                    # ✅ استخدام نفس قيم رأس المال/المخاطرة من تبويب الحاسبة
                     cap_tbl = st.session_state.get("calc_capital", 1000.0)
                     risk_tbl = st.session_state.get("calc_risk_pct", 2)
                     tdf_pips = compute_pips(tdf)
@@ -521,7 +558,6 @@ if app_mode == "🧪 مختبر الاختبار الرجعي":
             with tab3:
                 st.subheader("📊 تحليل النتائج وخطة التطوير الذاتي")
                 combined_df = pd.concat(all_dfs, ignore_index=True)
-                # ✅ استخدام القيم من الحاسبة بدلاً من التثبيت
                 cap_diag = st.session_state.get("calc_capital", 1000.0)
                 risk_diag = st.session_state.get("calc_risk_pct", 2)
                 combined_df = compute_dollar_pnl(compute_pips(combined_df), capital=cap_diag, risk_pct=risk_diag) 
@@ -565,6 +601,7 @@ if app_mode == "🧪 مختبر الاختبار الرجعي":
                     cur = tdf.iloc[si]
                     
                     df_chart = _prepare_chart_data(fix_symbol(sym), st.session_state["bt_int"], st.session_state["bt_sd"], st.session_state["bt_ed"], st.session_state["bt_period"], bt_data_source)
+                    render_current_price_box(sym, df_chart)
                     render_chart_fast(sym, cur, df_chart, chart_mode)
                     
                     st.markdown("<br>", unsafe_allow_html=True)
@@ -601,10 +638,26 @@ else:
     
     if st.button("🚀 بدء المسح", use_container_width=True) and symbols:
         valid = []
+        scanned = []
         for sym in symbols:
             df, res = _cached_live(fix_symbol(sym), interval, period, live_data_source)
+            if df is not None and not df.empty:
+                scanned.append({"symbol": sym, "result": res or {}})
             if res and res.get("signal") in ("STRONG BUY", "STRONG SELL"):
                 valid.append({"symbol": sym, "result": res})
+        st.session_state["live_valid"] = valid
+        st.session_state["live_scanned"] = scanned
+        st.session_state["live_interval"] = interval
+        st.session_state["live_period"] = period
+        st.session_state["live_source"] = live_data_source
+
+    if "live_scanned" in st.session_state:
+        valid = st.session_state.get("live_valid", [])
+        scanned = st.session_state.get("live_scanned", [])
+        l_int = st.session_state.get("live_interval", interval)
+        l_per = st.session_state.get("live_period", period)
+        l_src = st.session_state.get("live_source", live_data_source)
+
         if valid:
             st.success(f"تم العثور على {len(valid)} إشارة")
             
@@ -623,7 +676,8 @@ else:
 
             ar, sym = valid[si]["result"], valid[si]["symbol"]
             st.write(f"**{sym}** - {ar['signal']}")
-            df_chart = _prepare_chart_data(fix_symbol(sym), interval, None, None, period, live_data_source)
+            df_chart = _prepare_chart_data(fix_symbol(sym), l_int, None, None, l_per, l_src)
+            render_current_price_box(sym, df_chart)
             if df_chart is not None: render_chart_fast(sym, ar, df_chart, "adaptive")
             
             st.markdown("<br>", unsafe_allow_html=True)
@@ -632,3 +686,13 @@ else:
                 if st.button("⬅️ السابق", key="live_prev_bottom", use_container_width=True): st.session_state["live_signal_index"] = max(0, si - 1); st.rerun()
             with n6:
                 if st.button("التالي ➡️", key="live_next_bottom", use_container_width=True): st.session_state["live_signal_index"] = min(len(valid)-1, si + 1); st.rerun()
+        elif scanned:
+            st.info("ℹ️ لا توجد إشارة H&S مكتملة حالياً، لكن يمكنك متابعة السعر الحالي والشارت لأي عملة تم فحصها:")
+            scan_syms = [x["symbol"] for x in scanned]
+            sel_scan_sym = st.selectbox("اختر العملة لعرض السعر والشارت:", scan_syms, key="live_nosig_sym")
+            sel_item = next(x for x in scanned if x["symbol"] == sel_scan_sym)
+            df_chart = _prepare_chart_data(fix_symbol(sel_scan_sym), l_int, None, None, l_per, l_src)
+            render_current_price_box(sel_scan_sym, df_chart)
+            if df_chart is not None: render_chart_fast(sel_scan_sym, sel_item["result"], df_chart, "adaptive")
+        else:
+            st.warning("⚠️ تعذر جلب البيانات للعملات المحددة. جرّب تغيير مصدر البيانات أو الإطار الزمني.")
