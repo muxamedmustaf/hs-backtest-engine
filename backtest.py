@@ -125,7 +125,19 @@ PLOTLY_CONFIG = {'responsive': True, 'scrollZoom': True, 'displaylogo': False, '
 def fix_symbol(sym):
     sym = str(sym).strip().upper()
     if sym in ("XAUUSD", "GOLD"): return "GC=F"
-    if len(sym) == 6 and sym.isalpha(): return f"{sym}=X"
+    if "/" in sym:
+        base, quote = [p.strip() for p in sym.split("/", 1)]
+        if quote == "USDT":
+            return f"{base}-USDT"
+        if quote == "USD":
+            return f"{base}-USD"
+        return f"{base}{quote}=X"
+    if sym.endswith("-USDT") or sym.endswith("-USD"):
+        return sym
+    if sym.endswith("USDT") and len(sym) > 4:
+        return f"{sym[:-4]}-USDT"
+    if len(sym) == 6 and sym.isalpha():
+        return f"{sym}=X"
     return sym
 
 def pip_size_for(symbol):
