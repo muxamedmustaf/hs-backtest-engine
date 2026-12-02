@@ -44,7 +44,7 @@ def _candidate_filenames(symbol, interval):
     if raw in ("XAUUSD", "GOLD", "GC=F"):
         variants.update({"XAUUSD", "GC_F", "XAU_USD"})
     if raw in ("BTC-USD", "BTCUSD", "BTC/USD"):
-        variants.update({"BTC_USD", "BTC-USD", "BTC_USD"})
+        variants.update({"BTC_USD", "BTC-USD"})
 
     names = []
     for v in variants:
