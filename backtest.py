@@ -32,7 +32,7 @@ st.markdown("""
 <style>
     [data-testid="stSidebar"] { display: none !important; }
     [data-testid="collapsedControl"] { display: none !important; }
-    .main .block-container { max-width: 98% !important; padding: 1.5rem 2.5rem !important; }
+    .main .block-container { max-width: 98% !important; padding: 5.4rem 1.25rem 2rem 1.25rem !important; }
     html, body, [class*="css"] { direction: rtl; text-align: right; font-size: 16px; }
     h1, h2, h3, h4, h5, h6 { direction: rtl; text-align: right; margin-bottom: 1rem; }
     label, .stRadio label, .stTextInput label, .stSelectbox label, .stMultiSelect label { direction: rtl; text-align: right; margin-bottom: 0.5rem; }
@@ -42,6 +42,32 @@ st.markdown("""
     div[data-testid="stHorizontalBlock"] { gap: 1.5rem; }
     div[data-testid="stVerticalBlock"] { gap: 1rem; }
     
+    header[data-testid="stHeader"] {
+        position: sticky !important;
+        top: 0 !important;
+        z-index: 999990 !important;
+        background: rgba(255, 255, 255, 0.96) !important;
+        backdrop-filter: blur(8px);
+        border-bottom: 1px solid #e6e8ef;
+        visibility: visible !important;
+        opacity: 1 !important;
+    }
+
+    .sticky-top-toolbar {
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        width: 100% !important;
+        z-index: 999995 !important;
+        background: rgba(255, 255, 255, 0.98) !important;
+        backdrop-filter: blur(8px);
+        border-bottom: 1px solid #d8dee9;
+        border-radius: 0 0 12px 12px;
+        padding: 0.45rem 0.85rem;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+    }
+
     .float-top {
         position: fixed; bottom: 80px; right: 20px; z-index: 99999;
         background-color: #E91E63; color: white !important; border-radius: 50%;
@@ -50,7 +76,18 @@ st.markdown("""
         cursor: pointer; border: none;
     }
     .float-top:hover { background-color: #C2185B; color: white; }
-    .js-plotly-plot .plotly, .js-plotly-plot .main-svg { touch-action: none !important; }
+    .js-plotly-plot .plotly, .js-plotly-plot .main-svg { touch-action: pan-y pinch-zoom !important; }
+    .chart-exit-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 0.4rem 0.75rem;
+        margin-bottom: 0.45rem;
+    }
 </style>
 <div id="top"></div>
 <a href="javascript:void(0);" class="float-top" onclick="
@@ -83,7 +120,7 @@ IC_MARKETS_SPECS = {
     "NZDUSD=X": {"contract": 100000, "min_lot": 0.01, "step": 0.01, "pip": 0.0001, "cat": "💵 Major"},
 }
 
-PLOTLY_CONFIG = {'responsive': True, 'scrollZoom': True, 'displaylogo': False, 'displayModeBar': True, 'dragmode': 'pan', 'doubleClick': 'reset+autosize'}
+PLOTLY_CONFIG = {'responsive': True, 'scrollZoom': True, 'displaylogo': False, 'displayModeBar': True, 'modeBarButtonsToRemove': [], 'dragmode': 'pan', 'doubleClick': 'reset+autosize'}
 
 def fix_symbol(sym):
     sym = str(sym).strip().upper()
@@ -343,6 +380,15 @@ def render_chart_fast(sym, cur, df_chart_full, chart_mode="adaptive"):
         xaxis=dict(showgrid=True, gridcolor="#F5F5F5", range=[x_min, x_max], fixedrange=False),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5)
     )
+    st.markdown("""
+    <div class="chart-exit-bar">
+        <span style="font-weight:bold;font-size:14px;">📊 شارت: """ + str(sym) + """</span>
+        <button type="button" onclick="
+            var els = [document.querySelector('.main'), document.querySelector('div[data-testid=\'stAppViewContainer\']'), document.querySelector('section.main'), window];
+            els.forEach(function(el){ if(el && el.scrollTo) el.scrollTo({top: 0, behavior: 'smooth'}); });
+        " style="background:#1e293b;color:#fff;border:none;border-radius:6px;padding:0.35rem 0.75rem;font-size:13px;font-weight:bold;cursor:pointer;">🔝 القائمة العلوية</button>
+    </div>
+    """, unsafe_allow_html=True)
     st.plotly_chart(fig, use_container_width=True, config=PLOTLY_CONFIG)
 
 with st.expander("⚙️ إدارة البيانات (GitHub) - اضغط للفتح", expanded=False):
@@ -390,7 +436,15 @@ with st.expander("⚙️ إدارة البيانات (GitHub) - اضغط للف�
     else:
         st.warning("⚠️ لم يتم ربط GitHub. يرجى إضافة التوكن في الإعدادات.")
 
-app_mode = st.radio("وضع التطبيق:", ["🚀 الماسح الحي", "🧪 مختبر الاختبار الرجعي"], horizontal=True)
+st.markdown('<div class="sticky-top-toolbar">', unsafe_allow_html=True)
+_tb_c1, _tb_c2 = st.columns([3, 1])
+with _tb_c1:
+    app_mode = st.radio("وضع التطبيق:", ["🚀 الماسح الحي", "🧪 مختبر الاختبار الرجعي"], horizontal=True, key="top_toolbar_app_mode")
+with _tb_c2:
+    if st.button("🔄 تحديث البيانات", use_container_width=True, key="top_toolbar_refresh"):
+        st.cache_data.clear()
+        st.rerun()
+st.markdown('</div>', unsafe_allow_html=True)
 
 # ================= BACKTEST MODE =================
 if app_mode == "🧪 مختبر الاختبار الرجعي":
