@@ -3,8 +3,8 @@ import numpy as np
 import pandas as pd
 
 REASON_MAP = {
-    "VALID_SR_REJECTION": "تم رصد ارتداد واضح (Rejection) عند منطقة دعم أو مقاومة مؤكدة ضمن سياق السوق المناسب.",
-    "INSUFFICIENT_DATA": "عدد الشموع غير كافٍ لتحليل هيكل السوق ومناطق الدعم والمقاومة.",
+    "VALID_SR_REJECTION": "تم رصد ارتداد واضح (Rejection) عند منطقة دعم مؤكدة ضمن سياق السوق المناسب.",
+    "INSUFFICIENT_DATA": "عدد الشموع غير كافٍ لتحليل هيكل السوق ومناطق الدعم.",
     "NO_PATTERN": "لا توجد إشارة ارتداد عالية الجودة متوافقة مع هيكل السوق حالياً.",
     "INVALIDATED_SETUP": "تم إبطال الإشارة السابقة بسبب اختراق أو زخم معاكس.",
 }
@@ -71,14 +71,12 @@ def _confirmed_pivots_up_to(
         if lows[p] == np.min(l_slice) and np.sum(l_slice == lows[p]) == 1:
             raw_lows.append((p, float(lows[p])))
 
-    # استبعاد القمم التي أغلق السعر فوقها بوضوح بعد تكونها وقبل eval_idx
     valid_highs = []
     for p_idx, p_val in raw_highs:
         post_closes = closes[p_idx + window : eval_idx]
         if len(post_closes) == 0 or np.max(post_closes) <= p_val * 1.003:
             valid_highs.append((p_idx, p_val))
 
-    # استبعاد القيعان التي أغلق السعر تحتها بوضوح بعد تكونها وقبل eval_idx
     valid_lows = []
     for p_idx, p_val in raw_lows:
         post_closes = closes[p_idx + window : eval_idx]
@@ -240,6 +238,7 @@ def _detect_sr_setups(
     use_structure_filter: bool = True,
     use_ema_filter: bool = False,
     use_volume_filter: bool = False,
+    allow_short: bool = False,
     lookback_bars: int = 220,
     cooldown_bars: int = 3,
     live_only: bool = False,
@@ -352,10 +351,10 @@ def _detect_sr_setups(
                     })
                     break
 
-        if last_signal_idx == i:
+        if last_signal_idx == i or not allow_short:
             continue
 
-        # 2. Resistance -> SELL
+        # 2. Resistance -> SELL (معطّل افتراضياً: allow_short=False)
         ema_sell_ok = True
         if use_ema_filter and n >= 200 and not np.isnan(ema_slow[i]):
             ema_sell_ok = bool(closes[i] <= ema_fast[i] * 1.02 or closes[i] <= ema_slow[i] * 1.03)
@@ -433,6 +432,7 @@ def backtest_strategy(
     use_structure_filter: bool = True,
     use_ema_filter: bool = False,
     use_volume_filter: bool = False,
+    allow_short: bool = False,
     lookback_bars: int = 220,
     cooldown_bars: int = 3,
     max_holding_bars: int = 120,
@@ -458,6 +458,7 @@ def backtest_strategy(
         use_structure_filter=use_structure_filter,
         use_ema_filter=use_ema_filter,
         use_volume_filter=use_volume_filter,
+        allow_short=allow_short,
         lookback_bars=lookback_bars,
         cooldown_bars=cooldown_bars,
         live_only=False,
@@ -511,6 +512,7 @@ def run_full_analysis(
     use_structure_filter: bool = True,
     use_ema_filter: bool = False,
     use_volume_filter: bool = False,
+    allow_short: bool = False,
     lookback_bars: int = 220,
     cooldown_bars: int = 3,
     max_holding_bars: int = 120,
@@ -531,6 +533,7 @@ def run_full_analysis(
         use_structure_filter=use_structure_filter,
         use_ema_filter=use_ema_filter,
         use_volume_filter=use_volume_filter,
+        allow_short=allow_short,
         lookback_bars=lookback_bars,
         cooldown_bars=cooldown_bars,
         live_only=live_only,
